@@ -1,0 +1,373 @@
+#算T60 C80等
+
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+import librosa
+import IPython.display as ipd
+import matplotlib.pyplot as plt
+
+import soundfile as sf
+
+import scipy.stats as sd
+from scipy.stats import linregress
+print("C")
+#rir, fs = librosa.load("D:\\Yen\\meeting\\錄音\\0916\\Concert Hall-20260916T093249Z-1-001\\Concert Hall\\Concert Hall P3\\Concert Hall P3.wav", sr=None, mono=False)
+
+#rir, fs = librosa.load("D:\\Yen\\meeting\\錄音\\0916\\0903_g1_lab.wav", sr=None, mono=False)
+#rir, fs = librosa.load("D:\\Yen\\meeting\\錄音\\0904\\Hi-Ing Music Hall P3.wav", sr=None, mono=False)
+#rir, fs = librosa.load("D:\\Yen\\meeting\\清大\\0930\\concert_hall_T60_3.08s_right.wav", sr=None, mono=False)
+#rir, fs = librosa.load("D:\\Yen\\meeting\\清大\\0930\\lab_T60_0.1685s_right.wav", sr=None, mono=False)
+#rir, fs = librosa.load("D:\\Yen\\meeting\\清大\\0930\\Hilng_T60_3.44s_right.wav", sr=None, mono=False)
+#rir, fs = librosa.load("D:\\Yen\\meeting\\錄音\\1015\\ESS_REW音檔_自己對齊Farina inverse程式-labRIR_L∞.wav", sr=None, mono=False)
+#1018 D:\\Yen\\meeting\\錄音\\1015\\ESS_REW音檔_自己對齊程式-labRIR_L∞
+#ESS_REW音檔_自己對齊Farina inverse程式-labRIR_L∞.wav
+#x, fs = librosa.load("C:\\Users\\LAG08\\Downloads\\sp09.wav", sr=None, mono=False)
+#x, fs = librosa.load("D:\\Yen\\meeting\\錄音\\1116SUB\\RIR\\RIR1116_SP4_Mic2_Wn.wav", sr=None, mono=False)
+x, fs = librosa.load(r"D:\\Yen\\meeting\\錄音\\1119wei\\RIR\\SP1McBFF24ES_SLM__Audio_F___REW_XL2_RIR-48k.wav", sr=None, mono=False)
+#x, fs_rir = librosa.load(r"D:\\Yen\\meeting\\錄音\\1119wei\\RIR\\RIR1119_SP1_Mic1F-6-1_wn_1分半.wav", sr=None, mono=False)
+
+
+
+
+
+
+
+
+
+rir = x
+print("rir shape =", rir.shape)
+
+if rir.ndim > 1:
+    print("雙聲道")
+    rir = rir.mean(axis=0)
+
+# Energy Decay Curve
+
+
+energy = rir**2
+n = len(rir)
+total_energy = np.sum(energy)
+
+edc = np.cumsum(energy[::-1])[::-1]
+edc = edc / np.max(edc)                      #正規化   開頭 = 1(0 dB)
+
+edc_db = 10*np.log10(edc)                    #因為是能量,所以用 10 而不是 20
+
+print("Energy decay curve =", edc_db)
+
+t = np.arange(len(rir))/fs
+
+plt.figure(figsize=(8,4))
+plt.plot(t, edc_db,'b')
+
+plt.xlabel("Time (s)")
+plt.ylabel("Level (dB)")
+plt.title("Energy Decay Curve")
+
+plt.grid()
+plt.show()
+
+
+#################################################   ######################################
+# 找 EDC 第一次下降到 -10 dB 的位置
+idx_10 = np.where(edc_db <= -10)[0]                #找出所有 EDC ≤ -10 dB 的位置
+
+if len(idx_10) == 0:
+    print("EDT 無法計算：EDC 沒有下降到 -10 dB")
+else:
+    end_idx = idx_10[0]                                        #第一個低於 -10 dB 的位置
+
+    # EDT 回歸範圍：從 0 到 -10 dB
+    idx = np.arange(0, end_idx + 1)                        #回歸範圍是從第 0 點到那個位置,即 0 ~ -10 dB
+
+    print("EDT regression sample count =", len(idx))
+    print("EDT regression time range =",
+          t[idx[0]], "to", t[idx[-1]], "s")
+
+    slope_edt, intercept, r, p, std = linregress(                 #對這段做直線擬合,回傳斜率 slope(dB/秒)、截距等,其餘用不到
+        t[idx],
+        edc_db[idx]
+    )
+
+    EDT = -60 / slope                                       #斜率是負的(例如 -100 dB/s),所以 -60/slope 是「衰減 60 dB 需要幾秒」。EDT 的定義正是用 0~-10 dB 的斜率外推到 60 dB
+
+    print("Slope =", slope, "dB/s")
+    print("EDT =", EDT, "s")
+
+
+
+#################################################   ######################################
+
+print("EDC maximum (dB) =", np.max(edc_db))
+print("EDC minimum (dB) =", np.min(edc_db))
+print("EDT regression sample count =", len(idx))
+print("EDT regression time range =", t[idx[0]], "to", t[idx[-1]], "s")
+'''
+# EDT Early Decay Time
+
+
+from scipy.stats import linregress
+
+
+
+idx = np.where(
+    (edc_db <= 0) &
+    (edc_db >= -10)
+)[0]
+
+t_fit = t[idx]
+edc_fit = edc_db[idx]
+
+slope, intercept, r, p, std = linregress(
+    t_fit,
+    edc_fit
+)
+
+print("Slope =", slope)
+
+EDT = -60/slope
+
+print("EDT =", EDT,"s")
+'''
+
+#################################################   ######################################
+# ===== 2. 三組回歸 =====
+# EDT: 0 ~ -10 dB
+idx_edt = np.where((edc_db <= 0) & (edc_db >= -10))[0]
+slope_edt, intercept_edt, r_edt, *_ = linregress(t[idx_edt], edc_db[idx_edt])
+EDT = -60 / slope_edt
+
+# T20
+
+# T20: -5 ~ -25 dB
+idx_t20 = np.where((edc_db <= -5) & (edc_db >= -25))[0]
+slope_t20, intercept_t20, r_t20, *_ = linregress(t[idx_t20], edc_db[idx_t20])
+T20 = -60 / slope_t20
+print("T20 =",T20)
+
+
+
+# T30: -5 ~ -35 dB
+idx_t30 = np.where((edc_db <= -5) & (edc_db >= -35))[0]
+slope_t30, intercept_t30, r_t30, *_ = linregress(t[idx_t30], edc_db[idx_t30])
+
+
+# 3. 命名為 RT60_T30（代表：用 T30 方法算出來的 RT60 殘響時間）
+RT60_T30 = -60 / slope_t30
+
+print("殘響時間 (RT60) =", RT60_T30, "秒")  
+
+
+
+
+
+
+
+#T60
+
+from scipy.stats import linregress
+
+idx = np.where(
+    (edc_db <= 0) &
+    (edc_db >= -60)
+)[0]
+
+slope, intercept, *_ = linregress(
+    t[idx],
+    edc_db[idx]
+)
+
+T60 = -60/slope
+
+print("T60 =",T60)
+
+#################################################   ######################################
+
+
+
+print("T20區間樣本數 =", len(idx))
+print("T20 start dB =", np.max(edc_db[idx]) if len(idx)>0 else "None")
+print("T20 end dB =", np.min(edc_db[idx]) if len(idx)>0 else "None")
+print(np.max(edc_db))
+print(np.min(edc_db))
+print(len(idx))
+print(len(rir))
+print(fs)
+
+print("RIR length =", len(rir))
+print("RIR duration (s) =", len(rir)/fs)
+
+print("Maximum EDC (dB) =", np.max(edc_db))
+print("Minimum EDC (dB) =", np.min(edc_db))
+
+idx = np.where(
+    (edc_db <= -5) &
+    (edc_db >= -25)
+)[0]
+
+print("T20 regression sample count =", len(idx))
+
+#################################################   ######################################
+
+
+
+peak_idx = np.argmax(np.abs(rir))
+
+print("RIR peak index =", peak_idx)
+print("RIR peak time =", peak_idx / fs, "s")
+
+
+#################################################   ######################################
+
+
+# 改C80 D50########################
+
+import numpy as np
+
+# =========================
+# 1. 找第一個有效到達
+# =========================
+
+abs_rir = np.abs(rir)
+
+# RIR 最大振幅
+peak = np.max(abs_rir)
+
+# threshold = 最大值的 10%
+threshold = 0.1 * peak
+
+# 找出第一個超過 threshold 的 sample
+arrival_idx = np.where(abs_rir >= threshold)[0][0]
+
+arrival_time = arrival_idx / fs
+
+print("RIR peak =", peak)
+print("Threshold =", threshold)
+print("First valid arrival index =", arrival_idx)
+print("First valid arrival time =", arrival_time, "s")
+
+
+# =========================
+# 2. 從有效到達點開始
+# =========================
+
+rir_aligned = rir[arrival_idx:]
+# 2. 切完之後才算 t(這行要放在切之後)
+#t = np.arange(len(rir_aligned)) / fs
+
+energy_aligned = rir_aligned ** 2
+# 後面的 D50、C80 計算也都改用 energy_aligned
+# =========================
+# 3. D50
+# =========================
+
+idx50 = int(0.05 * fs)
+
+early_energy_50 = np.sum(energy[:idx50])
+total_energy = np.sum(energy)
+
+D50 = early_energy_50 / total_energy
+
+print("D50 =", D50)
+print("D50 =", D50 * 100, "%")
+
+
+# =========================
+# 4. C80
+# =========================
+
+idx80 = int(0.08 * fs)
+
+early_energy_80 = np.sum(energy[:idx80])
+late_energy_80 = np.sum(energy[idx80:])
+
+C80 = 10 * np.log10(
+    early_energy_80 / (late_energy_80 + 1e-20)
+)
+
+print("C80 =", C80, "dB")
+
+
+#################################################   ######################################
+
+print("ABC",len(t), len(edc_db), len(edc_noise_db))
+
+
+
+# ===== 3. 估計噪音底(取最後 10% 的平均能量) =====
+n = len(energy)
+noise_energy = np.mean(energy[int(0.9*n):])
+
+# 「只有噪音」時的 EDC(對照用):噪音每點能量固定,所以 EDC 是直線往下
+edc_noise = noise_energy * (n - np.arange(n)) / total_energy
+edc_noise_db = 10*np.log10(edc_noise + 1e-20)
+
+# ===== 4. 圖1:EDC + 回歸線 =====
+plt.figure(figsize=(10, 8))
+
+plt.subplot(2, 1, 1)
+plt.plot(t, edc_db, color="k", label="EDC")
+plt.plot(t, edc_noise_db, color="gray", linestyle=":", label="noise-only EDC (estimated)")
+
+# EDT(紅)
+t_fit = t[idx_10]
+plt.plot(t_fit, slope_edt*t_fit + intercept_edt, color="r", linewidth=3, label="EDT fit")
+t_end = (-60 - intercept_edt) / slope_edt          # 延伸到 -60 dB 的時間
+plt.plot([t_fit[0], t_end], [slope_edt*t_fit[0] + intercept_edt, -60], color="r", linestyle="--")
+
+# T20(藍)
+t_fit = t[idx_t20]
+plt.plot(t_fit, slope_t20*t_fit + intercept_t20, color="b", linewidth=3, label="T20 fit")
+t_end = (-60 - intercept_t20) / slope_t20
+plt.plot([t_fit[0], t_end], [slope_t20*t_fit[0] + intercept_t20, -60], color="b", linestyle="--")
+
+# T30(綠)
+t_fit = t[idx_t30]
+plt.plot(t_fit, slope_t30*t_fit + intercept_t30, color="g", linewidth=3, label="T30 fit")
+t_end = (-60 - intercept_t30) / slope_t30
+plt.plot([t_fit[0], t_end], [slope_t30*t_fit[0] + intercept_t30, -60], color="g", linestyle="--")
+
+plt.ylim(-70, 5)
+plt.xlim(0, t[idx_t30[-1]] * 1.5)
+plt.xlabel("Time (s)")
+plt.ylabel("EDC (dB)")
+plt.title("EDC and regression lines")
+plt.legend()
+plt.grid()
+
+# ===== 5. 圖2:平滑後的能量,看噪音底 =====
+w = int(0.005 * fs)                                   # 5 ms 平滑
+smooth = np.convolve(energy, np.ones(w)/w, mode="same")
+smooth_db = 10*np.log10(smooth / np.max(smooth) + 1e-20)
+noise_db = 10*np.log10(noise_energy / np.max(smooth))
+
+t_end_t20 = t[idx_t20[-1]]     # T20 回歸結束的時間(EDC 到 -25 dB)
+t_end_t30 = t[idx_t30[-1]]     # T30 回歸結束的時間(EDC 到 -35 dB)
+
+plt.subplot(2, 1, 2)
+plt.plot(t, smooth_db, color="k", label="smoothed energy")
+plt.axhline(noise_db, color="gray", linestyle=":", label="noise floor (estimated)")
+plt.axvline(t_end_t20, color="b", linestyle="--", label="end of T20 range")
+plt.axvline(t_end_t30, color="g", linestyle="--", label="end of T30 range")
+plt.ylim(-100, 5)
+plt.xlim(0, t[idx_t30[-1]] * 1.5)
+plt.xlabel("Time (s)")
+plt.ylabel("Level (dB)")
+plt.title("Is the fit range above the noise floor?")
+plt.legend()
+plt.grid()
+
+plt.tight_layout()
+plt.show()
+
+# ===== 6. 數字檢查:回歸結束時,衰減曲線比噪音底高多少 dB =====
+margin_t20 = smooth_db[idx_t20[-1]] - noise_db
+margin_t30 = smooth_db[idx_t30[-1]] - noise_db
+print("T20 區間結束處,高於噪音底 =", margin_t20, "dB")
+print("T30 區間結束處,高於噪音底 =", margin_t30, "dB")
+
+
+
+
