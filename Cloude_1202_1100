@@ -1,0 +1,101 @@
+# ===== 1. 算 EDC =====
+energy = rir**2
+total_energy = np.sum(energy)
+
+edc = np.cumsum(energy[::-1])[::-1]
+edc = edc / np.max(edc)
+edc_db = 10*np.log10(edc + 1e-20)
+
+t = np.arange(len(rir)) / fs
+
+# ===== 2. 三組回歸 =====
+# EDT: 0 ~ -10 dB
+idx_edt = np.where((edc_db <= 0) & (edc_db >= -10))[0]
+slope_edt, intercept_edt, r_edt, *_ = linregress(t[idx_edt], edc_db[idx_edt])
+EDT = -60 / slope_edt
+
+# T20: -5 ~ -25 dB
+idx_t20 = np.where((edc_db <= -5) & (edc_db >= -25))[0]
+slope_t20, intercept_t20, r_t20, *_ = linregress(t[idx_t20], edc_db[idx_t20])
+T20 = -60 / slope_t20
+
+# T30: -5 ~ -35 dB
+idx_t30 = np.where((edc_db <= -5) & (edc_db >= -35))[0]
+slope_t30, intercept_t30, r_t30, *_ = linregress(t[idx_t30], edc_db[idx_t30])
+T30 = -60 / slope_t30
+
+print("EDT =", EDT, "s   R² =", r_edt**2)
+print("T20 =", T20, "s   R² =", r_t20**2)
+print("T30 =", T30, "s   R² =", r_t30**2)
+
+# ===== 3. 估計噪音底(取最後 10% 的平均能量) =====
+n = len(energy)
+noise_energy = np.mean(energy[int(0.9*n):])
+
+# 「只有噪音」時的 EDC(對照用):噪音每點能量固定,所以 EDC 是直線往下
+edc_noise = noise_energy * (n - np.arange(n)) / total_energy
+edc_noise_db = 10*np.log10(edc_noise + 1e-20)
+
+# ===== 4. 圖1:EDC + 回歸線 =====
+plt.figure(figsize=(10, 8))
+
+plt.subplot(2, 1, 1)
+plt.plot(t, edc_db, color="k", label="EDC")
+plt.plot(t, edc_noise_db, color="gray", linestyle=":", label="noise-only EDC (estimated)")
+
+# EDT(紅)
+t_fit = t[idx_edt]
+plt.plot(t_fit, slope_edt*t_fit + intercept_edt, color="r", linewidth=3, label="EDT fit")
+t_end = (-60 - intercept_edt) / slope_edt          # 延伸到 -60 dB 的時間
+plt.plot([t_fit[0], t_end], [slope_edt*t_fit[0] + intercept_edt, -60], color="r", linestyle="--")
+
+# T20(藍)
+t_fit = t[idx_t20]
+plt.plot(t_fit, slope_t20*t_fit + intercept_t20, color="b", linewidth=3, label="T20 fit")
+t_end = (-60 - intercept_t20) / slope_t20
+plt.plot([t_fit[0], t_end], [slope_t20*t_fit[0] + intercept_t20, -60], color="b", linestyle="--")
+
+# T30(綠)
+t_fit = t[idx_t30]
+plt.plot(t_fit, slope_t30*t_fit + intercept_t30, color="g", linewidth=3, label="T30 fit")
+t_end = (-60 - intercept_t30) / slope_t30
+plt.plot([t_fit[0], t_end], [slope_t30*t_fit[0] + intercept_t30, -60], color="g", linestyle="--")
+
+plt.ylim(-70, 5)
+plt.xlim(0, t[idx_t30[-1]] * 1.5)
+plt.xlabel("Time (s)")
+plt.ylabel("EDC (dB)")
+plt.title("EDC and regression lines")
+plt.legend()
+plt.grid()
+
+# ===== 5. 圖2:平滑後的能量,看噪音底 =====
+w = int(0.005 * fs)                                   # 5 ms 平滑
+smooth = np.convolve(energy, np.ones(w)/w, mode="same")
+smooth_db = 10*np.log10(smooth / np.max(smooth) + 1e-20)
+noise_db = 10*np.log10(noise_energy / np.max(smooth))
+
+t_end_t20 = t[idx_t20[-1]]     # T20 回歸結束的時間(EDC 到 -25 dB)
+t_end_t30 = t[idx_t30[-1]]     # T30 回歸結束的時間(EDC 到 -35 dB)
+
+plt.subplot(2, 1, 2)
+plt.plot(t, smooth_db, color="k", label="smoothed energy")
+plt.axhline(noise_db, color="gray", linestyle=":", label="noise floor (estimated)")
+plt.axvline(t_end_t20, color="b", linestyle="--", label="end of T20 range")
+plt.axvline(t_end_t30, color="g", linestyle="--", label="end of T30 range")
+plt.ylim(-100, 5)
+plt.xlim(0, t[idx_t30[-1]] * 1.5)
+plt.xlabel("Time (s)")
+plt.ylabel("Level (dB)")
+plt.title("Is the fit range above the noise floor?")
+plt.legend()
+plt.grid()
+
+plt.tight_layout()
+plt.show()
+
+# ===== 6. 數字檢查:回歸結束時,衰減曲線比噪音底高多少 dB =====
+margin_t20 = smooth_db[idx_t20[-1]] - noise_db
+margin_t30 = smooth_db[idx_t30[-1]] - noise_db
+print("T20 區間結束處,高於噪音底 =", margin_t20, "dB")
+print("T30 區間結束處,高於噪音底 =", margin_t30, "dB")
